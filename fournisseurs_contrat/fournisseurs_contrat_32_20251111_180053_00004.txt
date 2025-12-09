@@ -1,0 +1,477 @@
+<?php // taches/view_bondecommande.php
+include('../php/verify_session.php'); // $link + session
+if (!isset($_SESSION['user_id']) || (int)$_SESSION['user_id'] <= 0) { header('Location: ../login.php'); exit; }
+
+/* ===== Helpers DB ===== */
+function db_name(mysqli $link): string { $rs=mysqli_query($link,"SELECT DATABASE()"); $r=$rs?$rs->fetch_row():null; return $r?$r[0]:''; }
+function first_match(array $pool, array $cands): ?string { foreach($cands as $c) if(in_array($c,$pool,true)) return $c; return null; }
+function qrows(mysqli $link, string $sql, array $bind = [], string $types=''): array {
+  $out=[]; if($st=mysqli_prepare($link,$sql)){ if($bind) mysqli_stmt_bind_param($st,$types?:str_repeat('s',count($bind)),...$bind);
+    mysqli_stmt_execute($st); $rs=mysqli_stmt_get_result($st); while($rs && ($r=$rs->fetch_assoc())) $out[]=$r; mysqli_stmt_close($st);
+  } return $out;
+}
+function norm_ui_status(string $st): string {
+  $k=mb_strtolower(trim($st),'UTF-8'); $map=['valider'=>'valide','validé'=>'valide','validée'=>'valide','terminer'=>'termine','terminé'=>'termine','terminée'=>'termine','annuler'=>'annule','annulé'=>'annule','annulée'=>'annule'];
+  return $map[$k] ?? ($k ?: 'attente');
+}
+function badge_class(string $ui): string { $k=strtolower($ui); if($k==='valide')return'bdg-ok'; if($k==='annule')return'bdg-ko'; if($k==='termine')return'bdg-done'; return'bdg-wait'; }
+/* NEW: normalise une URL de photo en fallback vers user.png */
+function normalize_photo_path($p){
+  $p=trim((string)$p);
+  if($p==='') return '../img/user.png';
+  if(preg_match('~^https?://~i',$p)) return $p;
+  if(preg_match('~^(\.\./|\.\/)~',$p)) return $p;
+  if($p[0]==='/') return '..'.$p;
+  return '../'.ltrim($p,'/');
+}
+
+/* ===== Auto-détection schéma + tables référentielles ===== */
+function detect_table_and_name(mysqli $link, array $table_cands, array $name_cands): array {
+  $db=db_name($link); $tn=null; $namecol=null; $pool=[];
+  $names="'".implode("','",array_map('addslashes',$table_cands))."'";
+  $sql="SELECT table_name FROM information_schema.tables WHERE table_schema=? AND table_name IN ($names) LIMIT 1";
+  if($st=mysqli_prepare($link,$sql)){ mysqli_stmt_bind_param($st,'s',$db); mysqli_stmt_execute($st); $rs=mysqli_stmt_get_result($st);
+    if($rs && ($r=$rs->fetch_row())) $tn=$r[0]; mysqli_stmt_close($st);
+  }
+  if(!$tn){
+    $like=[]; foreach($table_cands as $c){ $like[]="table_name LIKE '%".addslashes($c)."%'"; }
+    $sql="SELECT table_name FROM information_schema.tables WHERE table_schema=? AND (".implode(' OR ',$like).") LIMIT 1";
+    if($st=mysqli_prepare($link,$sql)){ mysqli_stmt_bind_param($st,'s',$db); mysqli_stmt_execute($st); $rs=mysqli_stmt_get_result($st);
+      if($rs && ($r=$rs->fetch_row())) $tn=$r[0]; mysqli_stmt_close($st);
+    }
+  }
+  if(!$tn) return [null,null];
+  if($st=mysqli_prepare($link,"SELECT column_name FROM information_schema.columns WHERE table_schema=? AND table_name=?")){
+    mysqli_stmt_bind_param($st,'ss',$db,$tn); mysqli_stmt_execute($st);
+    $rs=mysqli_stmt_get_result($st); while($rs && ($r=$rs->fetch_row())) $pool[]=$r[0]; mysqli_stmt_close($st);
+  }
+  $namecol = first_match($pool, $name_cands) ?? first_match($pool, ['nom','name','libelle','label','designation','titre']) ?? $pool[0] ?? null;
+  return [$tn,$namecol];
+}
+
+function po_detect_schema(mysqli $link): array {
+  $db=db_name($link);
+  // Table BC
+  $cands=['bondecommande','bon_de_commande','boncommande','bons_commandes','purchase_orders'];
+  $table=null; $names="'".implode("','",array_map('addslashes',$cands))."'";
+  $sql="SELECT table_name FROM information_schema.tables WHERE table_schema=? AND table_name IN ($names) LIMIT 1";
+  if($st=mysqli_prepare($link,$sql)){ mysqli_stmt_bind_param($st,'s',$db); mysqli_stmt_execute($st); $rs=mysqli_stmt_get_result($st); if($rs && ($r=$rs->fetch_row())) $table=$r[0]; mysqli_stmt_close($st); }
+  if(!$table){
+    $sql="SELECT table_name FROM information_schema.tables WHERE table_schema=? AND (table_name LIKE '%bon%' AND table_name LIKE '%command%') LIMIT 1";
+    if($st=mysqli_prepare($link,$sql)){ mysqli_stmt_bind_param($st,'s',$db); mysqli_stmt_execute($st); $rs=mysqli_stmt_get_result($st); if($rs && ($r=$rs->fetch_row())) $table=$r[0]; mysqli_stmt_close($st); }
+  }
+  if(!$table) return ['table'=>null,'cols'=>[]];
+
+  // Colonnes BC
+  $pool=[]; if($st=mysqli_prepare($link,"SELECT column_name FROM information_schema.columns WHERE table_schema=? AND table_name=?")){
+    mysqli_stmt_bind_param($st,'ss',$db,$table); mysqli_stmt_execute($st); $rs=mysqli_stmt_get_result($st); while($rs && ($r=$rs->fetch_row())) $pool[]=$r[0]; mysqli_stmt_close($st);
+  }
+  $c=[];
+  $c['id']             = first_match($pool,['id']) ?? 'id';
+  $c['numero']         = first_match($pool,['numerobon','numero','num_bon','reference','ref','code']) ?? $c['id'];
+  $c['statut']         = first_match($pool,['statut','status','etat']);
+  $c['user_id']        = first_match($pool,['user_id','users_id','demandeur_id','created_by']);
+  $c['fournisseur_id'] = first_match($pool,['fournisseur_id','supplier_id']);
+  $c['fournisseur']    = first_match($pool,['fournisseur','nom_fournisseur','supplier']);
+  $c['date']           = first_match($pool,['date_execution','date_commande','date','date_bc','date_bon','date_at']);
+  $c['montant']        = first_match($pool,['montant_total','montant','total','total_ttc']);
+  $c['quantite']       = first_match($pool,['quantite','qty','qte']);
+  $c['cout']           = first_match($pool,['cout','prix_unitaire','pu','cost','unit_price']);
+  $c['devise']         = first_match($pool,['devise','currency','monnaie']);
+  $c['description']    = first_match($pool,['description','objet','motif','details','commentaire','note']);
+  $c['matricule']      = first_match($pool,['matricule','ref_matricule']);
+  $c['valide_by']      = first_match($pool,['valide_by','validated_by','approve_by','accepte_by']);
+  $c['chantier_id']    = first_match($pool,['chantier_id','site_id','projet_id']);
+  $c['materiaux_id']   = first_match($pool,['materiaux_id','article_id','produit_id','material_id']);
+  $c['outils_id']      = first_match($pool,['outils_id','outil_id','tool_id','equipement_id']);
+  $c['prestataire_id'] = first_match($pool,['prestataire_id','provider_id','contractor_id']);
+  $c['vehicule_id']    = first_match($pool,['vehicule_id','vehicule','vehicle_id','car_id']);
+
+  // Tables ref
+  [$supp_tab,$supp_name]       = detect_table_and_name($link, ['fournisseurs','suppliers'], ['nom','name','raison_sociale','societe']);
+  [$chantier_tab,$chantier_nm] = detect_table_and_name($link, ['chantiers','chantier','sites','projets'], ['nom','name','libelle','designation','titre']);
+  [$mat_tab,$mat_nm]           = detect_table_and_name($link, ['materiaux','materials','articles','produits','stock_materiaux'], ['nom','name','libelle','designation']);
+  [$outil_tab,$outil_nm]       = detect_table_and_name($link, ['outils','outil','equipements','tools'], ['nom','name','libelle','designation']);
+  [$prest_tab,$prest_nm]       = detect_table_and_name($link, ['prestataires','prestataire','providers','contractors'], ['nom','name','raison_sociale']);
+  [$veh_tab,$veh_nm]           = detect_table_and_name($link, ['vehicules','parc_auto','vehicles','voitures'], ['immatriculation','nom','name','libelle','marque','modele']);
+
+  return [
+    'table'=>$table,'cols'=>$c,
+    'supp_table'=>$supp_tab,'supp_name'=>$supp_name,
+    'chantier_table'=>$chantier_tab,'chantier_name'=>$chantier_nm,
+    'mat_table'=>$mat_tab,'mat_name'=>$mat_nm,
+    'outil_table'=>$outil_tab,'outil_name'=>$outil_nm,
+    'prest_table'=>$prest_tab,'prest_name'=>$prest_nm,
+    'veh_table'=>$veh_tab,'veh_name'=>$veh_nm
+  ];
+}
+
+/* ===== Data ===== */
+$schema = po_detect_schema($link);
+$PO = []; $totalPo = 0;
+if($schema['table']){
+  $t=$schema['table']; $c=$schema['cols'];
+  $fields=[];
+  $fields[]="p.`{$c['id']}` AS id";
+  $fields[]="COALESCE(p.`{$c['numero']}`,'#'||p.`{$c['id']}`) AS numero";
+  if($c['statut'])      $fields[]="COALESCE(p.`{$c['statut']}`,'attente') AS statut_raw";
+  if($c['date'])        $fields[]="p.`{$c['date']}` AS date_bc";
+  if($c['devise'])      $fields[]="p.`{$c['devise']}` AS devise";
+  if($c['description']) $fields[]="p.`{$c['description']}` AS description";
+  if($c['quantite'])    $fields[]="p.`{$c['quantite']}` AS quantite";
+  if($c['cout'])        $fields[]="p.`{$c['cout']}` AS cout_unitaire";
+  if($c['matricule'])   $fields[]="p.`{$c['matricule']}` AS matricule";
+  if($c['montant'])     $fields[]="p.`{$c['montant']}` AS montant_enregistre";
+  if($c['quantite'] && $c['cout']) $fields[]="(p.`{$c['quantite']}` * p.`{$c['cout']}`) AS total_calcule"; else $fields[]="NULL AS total_calcule";
+
+  $join='';
+  if($c['fournisseur_id'] && $schema['supp_table'] && $schema['supp_name']){
+    $fields[]="COALESCE(s.`{$schema['supp_name']}`,'—') AS fournisseur";
+    $join.=" LEFT JOIN `{$schema['supp_table']}` s ON s.id = p.`{$c['fournisseur_id']}` ";
+  } elseif($c['fournisseur']) { $fields[]="COALESCE(p.`{$c['fournisseur']}`,'—') AS fournisseur"; } else { $fields[]="'' AS fournisseur"; }
+
+  if($c['user_id']){
+    $fields[]="COALESCE(NULLIF(TRIM(CONCAT_WS(' ',u.nom,u.prenom)),''), u.surnom, u.email, CONCAT('User #',u.id)) AS demandeur";
+    /* NEW: on récupère la photo du demandeur */
+    $fields[]="COALESCE(u.photo,'') AS demandeur_photo";
+    $join.=" LEFT JOIN users u ON u.id = p.`{$c['user_id']}` ";
+  } else { $fields[]="'' AS demandeur"; $fields[]="'' AS demandeur_photo"; }
+
+  if($c['valide_by']){
+    $fields[]="COALESCE(NULLIF(TRIM(CONCAT_WS(' ',u2.nom,u2.prenom)),''), u2.surnom, u2.email, CONCAT('User #',u2.id)) AS valide_par";
+    $join.=" LEFT JOIN users u2 ON u2.id = p.`{$c['valide_by']}` ";
+  } else { $fields[]="'' AS valide_par"; }
+
+  if($c['chantier_id'] && $schema['chantier_table'] && $schema['chantier_name']){
+    $fields[]="COALESCE(ch.`{$schema['chantier_name']}`,'#'||p.`{$c['chantier_id']}`) AS lib_chantier";
+    $join.=" LEFT JOIN `{$schema['chantier_table']}` ch ON ch.id = p.`{$c['chantier_id']}` ";
+  } else { $fields[]="'' AS lib_chantier"; }
+
+  if($c['materiaux_id'] && $schema['mat_table'] && $schema['mat_name']){
+    $fields[]="COALESCE(m.`{$schema['mat_name']}`,'#'||p.`{$c['materiaux_id']}`) AS lib_materiaux";
+    $join.=" LEFT JOIN `{$schema['mat_table']}` m ON m.id = p.`{$c['materiaux_id']}` ";
+  } else { $fields[]="'' AS lib_materiaux"; }
+
+  if($c['outils_id'] && $schema['outil_table'] && $schema['outil_name']){
+    $fields[]="COALESCE(o.`{$schema['outil_name']}`,'#'||p.`{$c['outils_id']}`) AS lib_outils";
+    $join.=" LEFT JOIN `{$schema['outil_table']}` o ON o.id = p.`{$c['outils_id']}` ";
+  } else { $fields[]="'' AS lib_outils"; }
+
+  if($c['prestataire_id'] && $schema['prest_table'] && $schema['prest_name']){
+    $fields[]="COALESCE(pr.`{$schema['prest_name']}`,'#'||p.`{$c['prestataire_id']}`) AS lib_prestataire";
+    $join.=" LEFT JOIN `{$schema['prest_table']}` pr ON pr.id = p.`{$c['prestataire_id']}` ";
+  } else { $fields[]="'' AS lib_prestataire"; }
+
+  if($c['vehicule_id'] && $schema['veh_table'] && $schema['veh_name']){
+    $fields[]="COALESCE(v.`{$schema['veh_name']}`,'#'||p.`{$c['vehicule_id']}`) AS lib_vehicule";
+    $join.=" LEFT JOIN `{$schema['veh_table']}` v ON v.id = p.`{$c['vehicule_id']}` ";
+  } else { $fields[]="'' AS lib_vehicule"; }
+
+  $sql="SELECT ".implode(', ',$fields)." FROM `{$t}` p {$join} ORDER BY p.`{$c['id']}` DESC LIMIT 800";
+  $PO=qrows($link,$sql);
+
+  foreach($PO as &$r){ $r['statut']=norm_ui_status($r['statut_raw']??'attente'); }
+  unset($r);
+  $totalPo=count($PO);
+}
+$selected = $PO[0] ?? null;
+?>
+<!doctype html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<title>Tâches — Bons de commande</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="icon" href="../img/icon.png" sizes="32x32">
+<style>
+:root{--b:#e5e7eb;--muted:#6b7280;--txt:#111}
+*{box-sizing:border-box}
+html,body{
+  margin:0;padding:0;
+  background: linear-gradient(0deg,#ced0d3ff 0%,#dee0e3ff 30%,#f7f8fcff 65%,#ffffff 100%);
+  background-attachment:fixed;background-repeat:no-repeat;background-size:cover;
+  font-family:system-ui,-apple-system,"Segoe UI",Roboto,Ubuntu,"Helvetica Neue",Arial;font-size:11px;color:#1f2937;
+  scroll-behavior:smooth;
+}
+.wrap{max-width:1200px;margin:0 auto;padding:18px 22px 40px}
+h2{margin:0 0 2px 0;font-size:20px;line-height:1.15}
+.sub,.meta{color:var(--muted)}
+.panel{background:#fff;border:1px solid var(--b);border-radius:16px;padding:16px;box-shadow:0 12px 28px rgba(0,0,0,.06)}
+.panel>header{display:flex;justify-content:space-between;align-items:center;padding:0 0 12px 0;border-bottom:1px solid var(--b);margin:-4px 0 12px}
+.content{padding:0}
+.scroll .content{max-height:80vh;overflow:auto;padding:8px 6px 10px}
+.grid2{display:grid;grid-template-columns:360px 1fr;gap:12px}
+@media (max-width:740px){.grid2{grid-template-columns:1fr}}
+
+.input, input[type="text"], input[type="number"], input[type="date"], select, textarea{
+  width:100%;border:1px solid #e8e8e8;border-radius:.35rem;padding:10px;background:#fff;outline:none;font-size:11px
+}
+select{appearance:auto}
+textarea{min-height:90px;resize:vertical}
+.btn{display:inline-flex;align-items:center;gap:8px;padding:10px 14px;border:0;border-radius:14px;cursor:pointer;color:#fff;
+  background:linear-gradient(0deg,#000 10%,#2e2e2e 65%,#474747 100%);box-shadow:inset 0 1px 0 rgba(255,255,255,.25),0 6px 18px rgba(0,0,0,.18);font-weight:700}
+
+/* barre de recherche */
+.toolbar{display:flex;align-items:center;gap:10px;margin:12px 0 14px}
+.searchbox{flex:1;display:flex;align-items:center;gap:10px;background:#fff;border:1px solid var(--b);border-radius:14px;padding:10px 12px;box-shadow:0 10px 24px rgba(0,0,0,.05)}
+.searchbox img{width:14px;height:14px;opacity:.6}
+.searchbox input{flex:1;border:none;outline:none;font-size:11px;background:transparent}
+
+/* liste */
+.list{display:flex;flex-direction:column;gap:8px}
+.item{display:flex;align-items:center;gap:10px;background:#fff;border:1px solid var(--b);border-radius:14px;padding:10px 12px;box-shadow:0 8px 20px rgba(0,0,0,.06);cursor:pointer;color:inherit;text-decoration:none}
+.item:hover{transform:translateY(-1px)}
+.item.is-active{outline:2px solid #111;outline-offset:0}
+.avatar{width:36px;height:36px;border-radius:999px;overflow:hidden;border:1px solid var(--b);background:#f1f5f9;flex:0 0 auto;display:flex;align-items:center;justify-content:center;font-weight:800}
+/* NEW: image dans l’avatar */
+.avatar img{width:100%;height:100%;object-fit:cover;display:block}
+
+.badge{display:inline-flex;align-items:center;gap:6px;border:1px solid var(--b);border-radius:999px;padding:4px 8px;background:#fff;font-weight:700}
+.bdg-wait{border-color:#e5e7eb;color:#6b7280}
+.bdg-ok{border-color:#bbf7d0;color:#166534;background:#ecfdf5}
+.bdg-ko{border-color:#fecaca;color:#7f1d1d;background:#fff1f2}
+.bdg-done{border-color:#bfdbfe;color:#1e3a8a;background:#eff6ff}
+.meta2{color:#374151;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.moreline{display:flex;align-items:center;justify-content:center;gap:6px;margin-top:8px}
+.moreline button{display:inline-flex;align-items:center;gap:6px;background:transparent;border:0;cursor:pointer}
+.moreline img{width:12px;height:12px;opacity:.8}
+.moreline span{font-size:9px;color:#6b7280}
+.moreline button[disabled] span{opacity:.6;cursor:not-allowed}
+
+/* Flash modal */
+.flash-overlay{position:fixed;inset:0;display:none;align-items:center;justify-content:center;background:rgba(17,24,39,.42);backdrop-filter:blur(3px);z-index:9999}
+.flash-overlay.open{display:flex;animation:fadeIn .12s ease-out}
+.flash-modal{width:min(520px,calc(100vw - 28px));background:#fff;border:1px solid #e5e7eb;border-radius:16px;box-shadow:0 22px 70px rgba(0,0,0,.28);overflow:hidden;transform:translateY(6px) scale(.98);animation:pop .14s ease-out forwards}
+.flash-modal header{display:flex;align-items:center;gap:10px;padding:12px 14px;border-bottom:1px solid #eee}
+.flash-modal header .title{font-weight:800}
+.flash-modal header .close{margin-left:auto;background:transparent;border:0;font-size:18px;line-height:1;color:#6b7280;cursor:pointer}
+.flash-modal .content{padding:14px 16px;color:#111}
+.flash-modal .actions{display:flex;justify-content:flex-end;gap:8px;padding:12px 16px;border-top:1px solid #f0f0f0}
+.flash-modal .btn-ok{background:linear-gradient(0deg,#111 10%,#2c2c2c 65%,#444 100%);color:#fff;border:0;border-radius:12px;padding:10px 14px;font-weight:700;cursor:pointer}
+.flash-modal .kind{display:inline-flex;align-items:center;gap:8px;padding:6px 10px;border-radius:999px;border:1px solid #e5e7eb;background:#f8fafc;font-size:10px;color:#111}
+@keyframes pop{to{transform:translateY(0) scale(1)}}
+@keyframes fadeIn{from{opacity:0}to{opacity:1}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <div>
+    <h2><b>Tâches — Bon de commande</b></h2>
+    <div class="sub">Le DG valide / annule / termine les bons saisis.</div>
+  </div>
+
+  <div class="toolbar">
+    <div class="searchbox">
+      <img src="../img/icon_search.png" alt="">
+      <input id="q" type="search" placeholder="Rechercher (N° bon, fournisseur, demandeur…)" autocomplete="off">
+    </div>
+    <button class="btn" id="btnFilter" type="button">Filtrer</button>
+  </div>
+
+  <div class="grid2">
+    <!-- Liste BC -->
+    <section class="panel scroll" id="leftPanel">
+      <header>
+        <strong>Bons de commande</strong>
+        <span class="meta">Total : <?php echo (int)$totalPo; ?></span>
+      </header>
+      <div class="content">
+        <?php if(!$PO): ?>
+          <div class="meta">Aucun bon.</div>
+        <?php else: ?>
+          <div class="list" id="poList">
+            <?php foreach($PO as $i=>$p):
+              $id=(int)$p['id']; $stUi=(string)($p['statut'] ?? 'attente'); $cls = badge_class($stUi);
+              $numero = trim($p['numero'] ?? ('#'.$id));
+              $dev = $p['devise'] ?? 'FCFA';
+              $qte = (float)($p['quantite'] ?? 0); $cu = (float)($p['cout_unitaire'] ?? 0);
+              $total = isset($p['total_calcule']) && $p['total_calcule']!==null ? (float)$p['total_calcule'] : ($qte*$cu);
+              $photo = normalize_photo_path($p['demandeur_photo'] ?? '');
+            ?>
+            <div class="item"
+                 data-idx="<?php echo (int)$i; ?>"
+                 data-id="<?php echo $id; ?>"
+                 data-numero="<?php echo htmlspecialchars($numero); ?>"
+                 data-statut="<?php echo htmlspecialchars($stUi); ?>"
+                 data-fournisseur="<?php echo htmlspecialchars($p['fournisseur'] ?? '—'); ?>"
+                 data-demandeur="<?php echo htmlspecialchars($p['demandeur'] ?? '—'); ?>"
+                 data-date="<?php echo htmlspecialchars($p['date_bc'] ?? ''); ?>"
+                 data-devise="<?php echo htmlspecialchars($dev); ?>"
+                 data-description="<?php echo htmlspecialchars($p['description'] ?? ''); ?>"
+                 data-quantite="<?php echo htmlspecialchars($p['quantite'] ?? ''); ?>"
+                 data-cout="<?php echo htmlspecialchars($p['cout_unitaire'] ?? ''); ?>"
+                 data-total="<?php echo htmlspecialchars($total); ?>"
+                 data-matricule="<?php echo htmlspecialchars($p['matricule'] ?? ''); ?>"
+                 data-chantier="<?php echo htmlspecialchars($p['lib_chantier'] ?? ''); ?>"
+                 data-materiaux="<?php echo htmlspecialchars($p['lib_materiaux'] ?? ''); ?>"
+                 data-outils="<?php echo htmlspecialchars($p['lib_outils'] ?? ''); ?>"
+                 data-prestataire="<?php echo htmlspecialchars($p['lib_prestataire'] ?? ''); ?>"
+                 data-vehicule="<?php echo htmlspecialchars($p['lib_vehicule'] ?? ''); ?>"
+                 data-validepar="<?php echo htmlspecialchars($p['valide_par'] ?? ''); ?>"
+                 data-photo="<?php echo htmlspecialchars($photo); ?>"
+            >
+              <!-- NEW: photo du demandeur -->
+              <div class="avatar"><img src="<?php echo htmlspecialchars($photo); ?>" alt=""></div>
+              <div style="min-width:0">
+                <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+                  <div style="font-weight:800"><?php echo htmlspecialchars($numero); ?></div>
+                  <span class="badge <?php echo $cls; ?>"><?php echo htmlspecialchars($stUi); ?></span>
+                </div>
+                <div class="meta2">Fournisseur : <?php echo htmlspecialchars($p['fournisseur'] ?? '—'); ?></div>
+                <div class="meta2">Total : <?php echo number_format($total, 0, ',', ' ')." ".htmlspecialchars($dev); ?></div>
+              </div>
+            </div>
+            <?php endforeach; ?>
+          </div>
+          <div class="moreline"><button id="btnMore" type="button"><img src="../img/icon_plus.png" alt=""><span>Afficher plus</span></button></div>
+        <?php endif; ?>
+      </div>
+    </section>
+
+    <!-- Détail / décision -->
+    <section class="panel scroll" id="rightPanel">
+      <header>
+        <strong>Détail de la fiche</strong>
+        <div id="selHint" class="meta"><?php echo $selected ? ('N° '.$selected['numero']) : '—'; ?></div>
+      </header>
+      <div class="content">
+        <?php if(!$selected): ?>
+          <div class="meta">Sélectionnez un bon de commande à gauche.</div>
+        <?php else: ?>
+          <form id="dgForm" autocomplete="off">
+            <input type="hidden" name="action" value="update_status">
+            <input type="hidden" name="id" id="po_id" value="<?php echo (int)$selected['id']; ?>">
+
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
+              <div><label class="meta" style="display:block;margin-bottom:6px">N° Bon</label><input class="input" id="po_numero" type="text" readonly value="<?php echo htmlspecialchars($selected['numero'] ?? ''); ?>"></div>
+              <div><label class="meta" style="display:block;margin-bottom:6px">Date</label><input class="input" id="po_date" type="text" readonly value="<?php echo htmlspecialchars($selected['date_bc'] ?? ''); ?>"></div>
+
+              <div><label class="meta" style="display:block;margin-bottom:6px">Fournisseur</label><input class="input" id="po_fournisseur" type="text" readonly value="<?php echo htmlspecialchars($selected['fournisseur'] ?? ''); ?>"></div>
+              <div><label class="meta" style="display:block;margin-bottom:6px">Demandeur</label><input class="input" id="po_demandeur" type="text" readonly value="<?php echo htmlspecialchars($selected['demandeur'] ?? ''); ?>"></div>
+
+              <div><label class="meta" style="display:block;margin-bottom:6px">Quantité</label><input class="input" id="po_quantite" type="text" readonly value="<?php echo htmlspecialchars($selected['quantite'] ?? ''); ?>"></div>
+              <div><label class="meta" style="display:block;margin-bottom:6px">Coût unitaire</label><input class="input" id="po_cout" type="text" readonly value="<?php echo htmlspecialchars($selected['cout_unitaire'] ?? ''); ?>"></div>
+
+              <div><label class="meta" style="display:block;margin-bottom:6px">Total (Qté × Coût)</label>
+                <input class="input" id="po_total" type="text" readonly
+                  value="<?php $q=(float)($selected['quantite']??0); $cu=(float)($selected['cout_unitaire']??0); $dev=$selected['devise']??'FCFA';
+                    $tot=isset($selected['total_calcule'])&&$selected['total_calcule']!==null?(float)$selected['total_calcule']:($q*$cu);
+                    echo number_format($tot,0,',',' ').' '.$dev; ?>">
+              </div>
+              <div><label class="meta" style="display:block;margin-bottom:6px">Devise</label><input class="input" id="po_devise" type="text" readonly value="<?php echo htmlspecialchars(($selected['devise'] ?? 'FCFA')); ?>"></div>
+
+              <div><label class="meta" style="display:block;margin-bottom:6px">Matricule</label><input class="input" id="po_matricule" type="text" readonly value="<?php echo htmlspecialchars($selected['matricule'] ?? ''); ?>"></div>
+              <div><label class="meta" style="display:block;margin-bottom:6px">Statut actuel</label><input class="input" id="po_statut_cur" type="text" readonly value="<?php echo htmlspecialchars($selected['statut'] ?? 'attente'); ?>"></div>
+
+              <div><label class="meta" style="display:block;margin-bottom:6px">Chantier</label><input class="input" id="po_chantier" type="text" readonly value="<?php echo htmlspecialchars($selected['lib_chantier'] ?? ''); ?>"></div>
+              <div><label class="meta" style="display:block;margin-bottom:6px">Matériaux</label><input class="input" id="po_materiaux" type="text" readonly value="<?php echo htmlspecialchars($selected['lib_materiaux'] ?? ''); ?>"></div>
+              <div><label class="meta" style="display:block;margin-bottom:6px">Outils</label><input class="input" id="po_outils" type="text" readonly value="<?php echo htmlspecialchars($selected['lib_outils'] ?? ''); ?>"></div>
+              <div><label class="meta" style="display:block;margin-bottom:6px">Prestataire</label><input class="input" id="po_prestataire" type="text" readonly value="<?php echo htmlspecialchars($selected['lib_prestataire'] ?? ''); ?>"></div>
+              <div><label class="meta" style="display:block;margin-bottom:6px">Véhicule</label><input class="input" id="po_vehicule" type="text" readonly value="<?php echo htmlspecialchars($selected['lib_vehicule'] ?? ''); ?>"></div>
+              <div><label class="meta" style="display:block;margin-bottom:6px">Validé par</label><input class="input" id="po_validepar" type="text" readonly value="<?php echo htmlspecialchars($selected['valide_par'] ?? ''); ?>"></div>
+            </div>
+
+            <label class="meta" style="display:block;margin:8px 0 6px">Description</label>
+            <textarea class="input" id="po_description" readonly><?php echo htmlspecialchars($selected['description'] ?? ''); ?></textarea>
+
+            <div style="display:flex;gap:10px;flex-wrap:wrap;margin-top:12px">
+              <div style="flex:1 1 240px;min-width:220px">
+                <label class="meta" style="display:block;margin-bottom:6px">Décision finale</label>
+                <select class="input" name="statut" id="po_decision" required>
+                  <?php $opts=['attente'=>'En attente','valide'=>'Validé','annule'=>'Annulé','termine'=>'Terminé']; $cur=strtolower(trim($selected['statut'] ?? 'attente'));
+                    foreach($opts as $val=>$lab){ $sel=($cur===$val)?'selected':''; echo '<option value="'.htmlspecialchars($val).'" '.$sel.'>'.$lab.'</option>'; } ?>
+                </select>
+              </div>
+            </div>
+
+            <div style="display:flex;justify-content:flex-end;margin-top:12px">
+              <button class="btn" id="btnSave" type="submit">Confirmer</button>
+            </div>
+          </form>
+        <?php endif; ?>
+      </div>
+    </section>
+  </div>
+</div>
+
+<!-- FLASH (identique) -->
+<div class="flash-overlay" id="flashOverlay" aria-hidden="true" style="display:none">
+  <div class="flash-modal" role="dialog" aria-labelledby="flashTitle" aria-modal="true" tabindex="-1">
+    <header>
+      <span class="kind" id="flashKind">Info</span>
+      <div class="title" id="flashTitle" style="margin-left:6px">Information</div>
+      <button class="close" id="flashClose" type="button" aria-label="Fermer">×</button>
+    </header>
+    <div class="content" id="flashContent"></div>
+    <div class="actions">
+      <button type="button" class="btn-ok" id="flashOk">OK</button>
+    </div>
+  </div>
+</div>
+
+<script>
+// ===== FLASH (inchangé)
+const FLASH=(()=>{const o=document.getElementById('flashOverlay'),t=document.getElementById('flashTitle'),k=document.getElementById('flashKind'),c=document.getElementById('flashContent'),ok=document.getElementById('flashOk'),cl=document.getElementById('flashClose');if(!o)return{open:()=>{},close:()=>{}};let cb=null;function open({title='Information',kind='Info',html='',messages=[],onOk=null}={}){t.textContent=title;k.textContent=kind;c.innerHTML=html||'';if(!html&&messages&&messages.length){if(messages.length===1)c.innerHTML='<p>'+messages[0]+'</p>';else c.innerHTML='<ul>'+messages.map(m=>'<li>'+m+'</li>').join('')+'</ul>'}cb=typeof onOk==='function'?onOk:null;o.style.display='flex';o.classList.add('open');o.setAttribute('aria-hidden','false')}function close(){o.classList.remove('open');o.setAttribute('aria-hidden','true');o.style.display='none';cb=null}ok?.addEventListener('click',()=>{if(cb){const f=cb;cb=null;f(close)}else close()});cl?.addEventListener('click',close);o?.addEventListener('click',e=>{if(e.target===o)close()});document.addEventListener('keydown',e=>{if(e.key==='Escape')close()});return{open,close}})();
+
+// ===== Liste & filtre (inchangé)
+const listEl=document.getElementById('poList');const btnMore=document.getElementById('btnMore');const qEl=document.getElementById('q');const btnFilter=document.getElementById('btnFilter');const selHint=document.getElementById('selHint');
+const BASE_LIMIT=200, STEP=10; let currentVisible=BASE_LIMIT;
+function rows(){return listEl?Array.from(listEl.querySelectorAll('.item')):[]}
+function matchRow(r,q){if(!q)return true;q=q.toLowerCase();return(r.dataset.numero||'').toLowerCase().includes(q)||(r.dataset.fournisseur||'').toLowerCase().includes(q)||(r.dataset.demandeur||'').toLowerCase().includes(q)||(r.dataset.statut||'').toLowerCase().includes(q)}
+function renderList(){const q=qEl.value.trim();let shown=0,matches=0;rows().forEach(r=>{const ok=matchRow(r,q);if(!ok){r.style.display='none';return}matches++;if(q===''){if(shown<currentVisible){r.style.display='';shown++}else r.style.display='none'}else{r.style.display='';shown++}});if(btnMore){btnMore.disabled=(q!==''||shown>=matches)}}
+btnMore?.addEventListener('click',()=>{currentVisible+=STEP;renderList()})
+function debounced(fn,ms=200){let t;return(...a)=>{clearTimeout(t);t=setTimeout(()=>fn(...a),ms)}}
+const applyFilter=()=>{if(qEl.value.trim()===''){currentVisible=BASE_LIMIT}renderList()}
+qEl.addEventListener('input',debounced(applyFilter,160));btnFilter.addEventListener('click',applyFilter);
+
+// ===== Format
+const fmtMoney=(n,dev='')=>{if(n==null||isNaN(n))return'';const s=Number(n).toLocaleString('fr-FR',{maximumFractionDigits:0});return dev?(s+' '+dev):s};
+
+// ===== Sélection
+const form=document.getElementById('dgForm');
+function setActive(row){
+  listEl.querySelectorAll('.item.is-active').forEach(x=>x.classList.remove('is-active'));
+  row.classList.add('is-active');
+  const d=row.dataset; selHint.textContent='N° '+(d.numero||'—');
+  if(form){
+    form.querySelector('#po_id').value=d.id||''; form.querySelector('#po_numero').value=d.numero||''; form.querySelector('#po_date').value=d.date||'';
+    form.querySelector('#po_fournisseur').value=d.fournisseur||''; form.querySelector('#po_demandeur').value=d.demandeur||'';
+    form.querySelector('#po_quantite').value=d.quantite||''; form.querySelector('#po_cout').value=d.cout||''; form.querySelector('#po_devise').value=d.devise||'FCFA';
+    form.querySelector('#po_matricule').value=d.matricule||''; form.querySelector('#po_chantier').value=d.chantier||''; form.querySelector('#po_materiaux').value=d.materiaux||'';
+    form.querySelector('#po_outils').value=d.outils||''; form.querySelector('#po_prestataire').value=d.prestataire||''; form.querySelector('#po_vehicule').value=d.vehicule||'';
+    form.querySelector('#po_validepar').value=d.validepar||'';
+    const tot=(Number(d.quantite||0)*Number(d.cout||0))||Number(d.total||0)||0; form.querySelector('#po_total').value=fmtMoney(tot,d.devise||'FCFA');
+    form.querySelector('#po_statut_cur').value=d.statut||'attente'; form.querySelector('#po_description').value=d.description||'';
+    const sel=form.querySelector('#po_decision'); if(sel){Array.from(sel.options).forEach(o=>o.selected=(o.value.toLowerCase()===(d.statut||'').toLowerCase()));}
+  }
+}
+listEl?.addEventListener('click',e=>{const r=e.target.closest('.item');if(r) setActive(r)});
+
+// ===== Submit (update statut)
+function uiToDbStatus(v){const k=(v||'').toLowerCase(); if(k==='valide'||k==='validé')return'valider'; if(k==='annule'||k==='annulé')return'annuler'; if(k==='termine'||k==='terminé')return'terminer'; return'attente';}
+if(form){
+  form.addEventListener('submit', async (e)=>{
+    e.preventDefault();
+    const btn=document.getElementById('btnSave'); btn.disabled=true; btn.textContent='Traitement…';
+    try{
+      const id=form.querySelector('#po_id').value; const numero=form.querySelector('#po_numero').value||''; const uiVal=form.querySelector('#po_decision').value||'attente'; const dbVal=uiToDbStatus(uiVal);
+      const fd=new FormData(form);
+      fd.set('statut',dbVal); fd.set('status',dbVal); fd.set('decision',dbVal); fd.set('etat',dbVal);
+      fd.append('id_bon',id); fd.append('bon_id',id); fd.append('bondecommande_id',id); fd.append('numero',numero); fd.append('update_status','1');
+      const r=await fetch('controllers/traitement_bondecommande.php',{method:'POST',body:fd,headers:{'Accept':'application/json, text/plain, */*'}});
+      const txt=await r.text(); let ok=false,d=null; try{d=JSON.parse(txt); ok=(d && d.status==='success')}catch(_){} if(!ok){const low=txt.toLowerCase(); ok=r.ok&&(low.includes('success')||low.includes('succès')||low.includes('ok'))}
+      if(!ok) throw new Error((d&&d.message)||txt.slice(0,300));
+      const row=rows().find(x=>x.dataset.id===id); if(row){ row.dataset.statut=uiVal; const bdg=row.querySelector('.badge'); if(bdg){bdg.textContent=uiVal; bdg.className='badge '+(uiVal==='valide'?'bdg-ok':uiVal==='annule'?'bdg-ko':uiVal==='termine'?'bdg-done':'bdg-wait')} }
+      form.querySelector('#po_statut_cur').value=uiVal;
+      FLASH.open({title:'Succès',kind:'Succès',messages:['Statut mis à jour.']});
+    }catch(err){
+      FLASH.open({title:'Erreur',kind:'Erreur',messages:[err.message||'Impossible de mettre à jour.']});
+    }finally{ btn.disabled=false; btn.textContent='Confirmer'; }
+  });
+}
+
+// Init
+renderList();
+</script>
+</body>
+</html>

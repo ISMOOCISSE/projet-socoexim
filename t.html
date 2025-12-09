@@ -1,0 +1,1078 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8">
+  <title>ValorStones Arena — Chest Battle</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+
+  <!-- Police optionnelle -->
+  <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+
+  <style>
+    :root {
+      --bg-main: #050816;
+      --bg-card: #0b1020;
+      --bg-card-soft: #10172f;
+      --accent: #4f46e5;
+      --accent-soft: #6366f1;
+      --accent-gold: #facc15;
+      --accent-danger: #f97373;
+      --muted: #9ca3af;
+      --text: #e5e7eb;
+      --border-soft: rgba(148, 163, 184, 0.15);
+      --radius-xl: 22px;
+      --radius-2xl: 26px;
+      --shadow-soft: 0 18px 40px rgba(15, 23, 42, 0.9);
+    }
+
+    * {
+      box-sizing: border-box;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      font-family: "Poppins", system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      background: radial-gradient(circle at top, #1e1b4b 0, #020617 45%, #020617 100%);
+      color: var(--text);
+    }
+
+    body {
+      display: flex;
+      align-items: stretch;
+      justify-content: center;
+    }
+
+    .app-shell {
+      width: 100%;
+      max-width: 1440px;
+      height: 100vh;
+      padding: 18px;
+      display: grid;
+      grid-template-columns: 260px minmax(0, 1.8fr) 320px;
+      grid-template-rows: 1fr;
+      gap: 16px;
+    }
+
+    /* Sidebar gauche */
+    .sidebar {
+      background: linear-gradient(145deg, #020617, #020817, #020617);
+      border-radius: var(--radius-2xl);
+      padding: 18px 16px;
+      box-shadow: var(--shadow-soft);
+      display: flex;
+      flex-direction: column;
+      gap: 18px;
+      border: 1px solid var(--border-soft);
+    }
+
+    .sidebar-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .logo-mark {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+    }
+
+    .logo-icon {
+      width: 32px;
+      height: 32px;
+      border-radius: 999px;
+      background: radial-gradient(circle at 30% 0, #facc15, #f97316, #4f46e5);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 16px;
+      font-weight: 700;
+      color: #020617;
+      box-shadow: 0 0 12px rgba(250, 204, 21, .65);
+    }
+
+    .logo-text-main {
+      font-weight: 700;
+      font-size: 15px;
+      letter-spacing: .06em;
+      text-transform: uppercase;
+    }
+
+    .logo-text-sub {
+      font-size: 11px;
+      text-transform: uppercase;
+      color: var(--muted);
+    }
+
+    .badge-env {
+      padding: 4px 9px;
+      border-radius: 999px;
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: .08em;
+      background: rgba(79, 70, 229, .18);
+      color: var(--accent-soft);
+    }
+
+    .sidebar-section-title {
+      font-size: 11px;
+      text-transform: uppercase;
+      letter-spacing: .12em;
+      color: var(--muted);
+      margin-bottom: 6px;
+      padding: 0 4px;
+    }
+
+    .nav-list {
+      list-style: none;
+      margin: 0;
+      padding: 4px;
+      border-radius: var(--radius-xl);
+      background: radial-gradient(circle at top left, rgba(79, 70, 229, .24), transparent 55%);
+    }
+
+    .nav-item {
+      margin-bottom: 4px;
+    }
+
+    .nav-link {
+      width: 100%;
+      border-radius: 999px;
+      border: 1px solid transparent;
+      background: transparent;
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 7px 10px;
+      font-size: 12px;
+      color: var(--muted);
+      cursor: pointer;
+      transition: all .18s ease-out;
+    }
+
+    .nav-link span.icon {
+      width: 22px;
+      height: 22px;
+      border-radius: 999px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 13px;
+      background: rgba(15, 23, 42, .9);
+    }
+
+    .nav-link.active {
+      background: linear-gradient(90deg, rgba(79, 70, 229, .25), rgba(56, 189, 248, .16));
+      color: #e5e7eb;
+      border-color: rgba(99, 102, 241, .8);
+    }
+
+    .nav-link.active span.icon {
+      background: rgba(15, 23, 42, 1);
+      box-shadow: 0 0 10px rgba(129, 140, 248, .7);
+    }
+
+    .nav-link:hover:not(.active) {
+      background: rgba(15, 23, 42, .85);
+      color: #e5e7eb;
+      border-color: rgba(148, 163, 184, .35);
+    }
+
+    .sidebar-card {
+      border-radius: var(--radius-xl);
+      background: radial-gradient(circle at top, #111827, #020617);
+      border: 1px solid var(--border-soft);
+      padding: 10px;
+      font-size: 11px;
+      color: var(--muted);
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .sidebar-card-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 11px;
+      color: #e5e7eb;
+    }
+
+    .pill {
+      padding: 2px 7px;
+      border-radius: 999px;
+      font-size: 10px;
+      background: rgba(15, 118, 110, .18);
+      color: #5eead4;
+    }
+
+    .sidebar-footer {
+      margin-top: auto;
+      font-size: 10px;
+      color: var(--muted);
+      opacity: .8;
+    }
+
+    /* Main area */
+    .main {
+      background: radial-gradient(circle at top, #020617, #020617);
+      border-radius: var(--radius-2xl);
+      box-shadow: var(--shadow-soft);
+      border: 1px solid var(--border-soft);
+      padding: 16px 18px 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      overflow: hidden;
+    }
+
+    .main-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+    }
+
+    .breadcrumbs {
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    .breadcrumbs span {
+      opacity: .65;
+    }
+
+    .main-title {
+      font-weight: 600;
+      font-size: 16px;
+    }
+
+    .balance-row {
+      display: flex;
+      gap: 10px;
+      align-items: center;
+      font-size: 11px;
+    }
+
+    .chip-balance {
+      border-radius: 999px;
+      padding: 4px 10px;
+      background: rgba(15, 23, 42, .9);
+      border: 1px solid rgba(148, 163, 184, .40);
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .chip-balance strong {
+      font-size: 12px;
+    }
+
+    .chip-balance.gold {
+      border-color: rgba(250, 204, 21, .6);
+      box-shadow: 0 0 12px rgba(250, 204, 21, .45);
+    }
+
+    .chip-balance.blue {
+      border-color: rgba(59, 130, 246, .6);
+    }
+
+    .chip-balance span.icon {
+      font-size: 13px;
+    }
+
+    .arena-layout {
+      flex: 1;
+      border-radius: var(--radius-xl);
+      background: radial-gradient(circle at top, #020617, #020617 40%, #020617 100%);
+      border: 1px solid rgba(30, 64, 175, .45);
+      padding: 14px 14px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 12px;
+      position: relative;
+      overflow: hidden;
+    }
+
+    .arena-top-row {
+      display: flex;
+      justify-content: space-between;
+      font-size: 11px;
+      color: var(--muted);
+      align-items: center;
+    }
+
+    .arena-top-row button.back-link {
+      background: transparent;
+      border: none;
+      color: var(--muted);
+      font-size: 11px;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      cursor: pointer;
+    }
+
+    .arena-top-row button.back-link:hover {
+      color: #e5e7eb;
+    }
+
+    .arena-top-row .mini-actions {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+    }
+
+    .mini-pill {
+      font-size: 10px;
+      padding: 3px 7px;
+      border-radius: 999px;
+      background: rgba(30, 64, 175, .35);
+      color: #bfdbfe;
+    }
+
+    .arena-grid {
+      flex: 1;
+      display: grid;
+      grid-template-rows: minmax(0, 1.2fr) auto auto;
+      gap: 10px;
+    }
+
+    /* Wheel / chest */
+    .wheel-wrapper {
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding-top: 6px;
+    }
+
+    .wheel-ring {
+      width: 360px;
+      height: 360px;
+      border-radius: 999px;
+      background: radial-gradient(circle at 30% 0, rgba(96, 165, 250, .35), transparent 60%),
+                  radial-gradient(circle at 60% 90%, rgba(129, 140, 248, .4), rgba(15, 23, 42, 1) 60%);
+      border: 1px solid rgba(148, 163, 184, .25);
+      box-shadow: 0 0 60px rgba(37, 99, 235, .35);
+      position: relative;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+    }
+
+    .wheel-item {
+      position: absolute;
+      width: 90px;
+      height: 80px;
+      border-radius: 18px;
+      background: rgba(15, 23, 42, .92);
+      border: 1px solid rgba(148, 163, 184, .4);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      text-align: center;
+      font-size: 10px;
+      padding: 4px;
+      color: var(--muted);
+      box-shadow: 0 12px 26px rgba(15, 23, 42, .9);
+    }
+
+    .wheel-item strong {
+      color: #e5e7eb;
+      display: block;
+      margin-bottom: 2px;
+    }
+
+    .wheel-item span.emoji {
+      font-size: 18px;
+      margin-bottom: 2px;
+    }
+
+    .p1 { top: 16px; left: 50%; transform: translateX(-50%); }
+    .p2 { top: 80px; right: 22px; }
+    .p3 { bottom: 80px; right: 22px; }
+    .p4 { bottom: 16px; left: 50%; transform: translateX(-50%); }
+    .p5 { bottom: 80px; left: 22px; }
+    .p6 { top: 80px; left: 22px; }
+
+    .chest-core {
+      width: 190px;
+      border-radius: 24px;
+      background: linear-gradient(145deg, #111827, #020617);
+      border: 1px solid rgba(148, 163, 184, .5);
+      box-shadow: 0 18px 40px rgba(15, 23, 42, 1);
+      padding: 14px 12px 12px;
+      text-align: center;
+    }
+
+    .chest-label {
+      font-size: 10px;
+      text-transform: uppercase;
+      letter-spacing: .15em;
+      color: var(--muted);
+      margin-bottom: 2px;
+    }
+
+    .chest-name {
+      font-size: 15px;
+      font-weight: 600;
+      margin-bottom: 4px;
+    }
+
+    .chest-emoji {
+      font-size: 32px;
+      margin-bottom: 6px;
+    }
+
+    .chest-balance {
+      font-size: 11px;
+      margin-bottom: 8px;
+      color: var(--muted);
+    }
+
+    .price-row {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      margin-bottom: 8px;
+      font-size: 13px;
+    }
+
+    .price-row strong {
+      color: #facc15;
+    }
+
+    .btn-primary {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 100%;
+      padding: 7px 0;
+      border-radius: 999px;
+      border: none;
+      font-size: 12px;
+      font-weight: 600;
+      background: linear-gradient(90deg, #6366f1, #22d3ee);
+      color: #0b1020;
+      cursor: pointer;
+      box-shadow: 0 14px 30px rgba(79, 70, 229, .7);
+      transition: transform .1s ease-out, box-shadow .1s ease-out, filter .1s ease-out;
+    }
+
+    .btn-primary:hover {
+      filter: brightness(1.05);
+      transform: translateY(-1px);
+      box-shadow: 0 18px 40px rgba(79, 70, 229, .9);
+    }
+
+    .btn-primary span {
+      margin-left: 4px;
+      font-size: 13px;
+    }
+
+    /* Items list */
+    .items-strip {
+      border-radius: var(--radius-xl);
+      background: rgba(15, 23, 42, .92);
+      border: 1px solid var(--border-soft);
+      padding: 8px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .items-strip-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    .items-strip-row {
+      display: flex;
+      gap: 8px;
+      overflow-x: auto;
+      padding-bottom: 2px;
+    }
+
+    .item-card {
+      min-width: 120px;
+      border-radius: 16px;
+      background: radial-gradient(circle at top, #111827, #020617);
+      border: 1px solid rgba(148, 163, 184, .5);
+      padding: 6px 7px;
+      font-size: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .item-title {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      font-weight: 500;
+      color: #e5e7eb;
+    }
+
+    .item-title span {
+      font-size: 14px;
+    }
+
+    .item-meta {
+      color: var(--muted);
+      font-size: 9px;
+    }
+
+    .item-value {
+      margin-top: 3px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 10px;
+    }
+
+    .tag-v {
+      padding: 1px 6px;
+      border-radius: 999px;
+      background: rgba(56, 189, 248, .12);
+      color: #7dd3fc;
+      font-size: 9px;
+    }
+
+    .tag-points {
+      padding: 1px 6px;
+      border-radius: 999px;
+      background: rgba(250, 204, 21, .12);
+      color: #fde68a;
+      font-size: 9px;
+    }
+
+    /* Live feed */
+    .live-feed {
+      border-radius: var(--radius-xl);
+      background: rgba(15, 23, 42, .92);
+      border: 1px solid var(--border-soft);
+      padding: 7px 8px;
+      font-size: 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .live-feed-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      color: var(--muted);
+    }
+
+    .live-list {
+      display: flex;
+      gap: 8px;
+      overflow-x: auto;
+      padding-bottom: 2px;
+    }
+
+    .live-pill {
+      min-width: 140px;
+      border-radius: 14px;
+      background: #020617;
+      border: 1px solid rgba(51, 65, 85, .9);
+      padding: 4px 7px;
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .live-pill-user {
+      font-weight: 500;
+      font-size: 10px;
+    }
+
+    .live-pill-text {
+      color: var(--muted);
+      font-size: 9px;
+    }
+
+    /* Chat à droite */
+    .chat {
+      background: linear-gradient(145deg, #020617, #020617);
+      border-radius: var(--radius-2xl);
+      box-shadow: var(--shadow-soft);
+      border: 1px solid var(--border-soft);
+      padding: 14px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+
+    .chat-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+
+    .chat-title-block {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+
+    .chat-title {
+      font-size: 13px;
+      font-weight: 600;
+    }
+
+    .chat-sub {
+      font-size: 10px;
+      color: var(--muted);
+    }
+
+    .vip-badge {
+      font-size: 10px;
+      padding: 4px 8px;
+      border-radius: 999px;
+      background: rgba(250, 204, 21, .18);
+      color: #facc15;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+    }
+
+    .chat-list {
+      flex: 1;
+      border-radius: 18px;
+      background: rgba(15, 23, 42, .95);
+      border: 1px solid rgba(51, 65, 85, .85);
+      padding: 8px 7px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      overflow-y: auto;
+    }
+
+    .chat-item {
+      display: flex;
+      gap: 7px;
+      font-size: 10px;
+    }
+
+    .chat-avatar {
+      width: 26px;
+      height: 26px;
+      border-radius: 999px;
+      background: radial-gradient(circle at 30% 0, #facc15, #f97316, #4f46e5);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 11px;
+      font-weight: 600;
+      color: #020617;
+    }
+
+    .chat-body {
+      flex: 1;
+      display: flex;
+      flex-direction: column;
+      gap: 1px;
+    }
+
+    .chat-meta {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      font-size: 9px;
+      color: var(--muted);
+    }
+
+    .chat-meta strong {
+      color: #e5e7eb;
+      font-weight: 500;
+    }
+
+    .chat-text {
+      font-size: 10px;
+      color: #e5e7eb;
+    }
+
+    .chat-input {
+      border-radius: 999px;
+      background: rgba(15, 23, 42, .95);
+      border: 1px solid rgba(51, 65, 85, .9);
+      padding: 6px 8px;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      font-size: 10px;
+    }
+
+    .chat-input input {
+      flex: 1;
+      background: transparent;
+      border: none;
+      outline: none;
+      color: #e5e7eb;
+      font-size: 11px;
+    }
+
+    .chat-input button {
+      border-radius: 999px;
+      border: none;
+      padding: 4px 9px;
+      font-size: 11px;
+      cursor: pointer;
+      background: linear-gradient(90deg, #6366f1, #22d3ee);
+      color: #020617;
+      font-weight: 600;
+    }
+
+    /* Responsive simplifié */
+    @media (max-width: 1100px) {
+      .app-shell {
+        grid-template-columns: 240px minmax(0, 1.6fr);
+        grid-template-rows: minmax(0, 1fr) 260px;
+      }
+      .chat {
+        grid-column: 1 / span 2;
+        grid-row: 2;
+      }
+    }
+
+    @media (max-width: 880px) {
+      .app-shell {
+        grid-template-columns: 1fr;
+        grid-template-rows: auto auto auto;
+        height: auto;
+      }
+      .sidebar, .main, .chat {
+        height: auto;
+      }
+    }
+
+  </style>
+</head>
+<body>
+
+<div class="app-shell">
+
+  <!-- Sidebar gauche -->
+  <aside class="sidebar">
+    <div class="sidebar-header">
+      <div class="logo-mark">
+        <div class="logo-icon">V</div>
+        <div>
+          <div class="logo-text-main">ValorStones</div>
+          <div class="logo-text-sub">Arena by WiQxare</div>
+        </div>
+      </div>
+      <div class="badge-env">Alpha</div>
+    </div>
+
+    <div>
+      <div class="sidebar-section-title">Navigation</div>
+      <ul class="nav-list">
+        <li class="nav-item">
+          <button class="nav-link">
+            <span class="icon">🏠</span>
+            <span>Accueil</span>
+          </button>
+        </li>
+        <li class="nav-item">
+          <button class="nav-link">
+            <span class="icon">⚔️</span>
+            <span>Duel Arena</span>
+          </button>
+        </li>
+        <li class="nav-item">
+          <button class="nav-link">
+            <span class="icon">🏆</span>
+            <span>Tournois & équipes</span>
+          </button>
+        </li>
+        <li class="nav-item">
+          <button class="nav-link active">
+            <span class="icon">💎</span>
+            <span>Chest Battle</span>
+          </button>
+        </li>
+        <li class="nav-item">
+          <button class="nav-link">
+            <span class="icon">🛒</span>
+            <span>Stone Store / Market</span>
+          </button>
+        </li>
+      </ul>
+    </div>
+
+    <div>
+      <div class="sidebar-section-title">Fonctionnalités</div>
+      <div class="sidebar-card">
+        <div class="sidebar-card-header">
+          <span>Social & progression</span>
+          <span class="pill">Bientôt</span>
+        </div>
+        <div>Amis, notifications, quêtes quotidiennes et système de rangs pour débloquer les événements ValorStones.</div>
+      </div>
+    </div>
+
+    <div class="sidebar-footer">
+      ValorStones Arena © WiQxare<br>
+      Build pré-alpha — interface de démonstration UX.
+    </div>
+  </aside>
+
+  <!-- Zone centrale -->
+  <main class="main">
+    <div class="main-header">
+      <div>
+        <div class="breadcrumbs">
+          Valor Arena <span>›</span> Royal Games <span>›</span> Chest Battle
+        </div>
+        <div class="main-title">Witch Chest — Stones en V & tournois</div>
+      </div>
+      <div class="balance-row">
+        <div class="chip-balance gold">
+          <span class="icon">💰</span>
+          <span>Points : <strong>128 450</strong></span>
+        </div>
+        <div class="chip-balance blue">
+          <span class="icon">💎</span>
+          <span>Total Stones : <strong>7 850 V</strong></span>
+        </div>
+      </div>
+    </div>
+
+    <section class="arena-layout">
+      <div class="arena-top-row">
+        <button class="back-link">
+          ← Retour au Store
+        </button>
+        <div class="mini-actions">
+          <span class="mini-pill">Drop boost : +15 %</span>
+          <span style="font-size:10px;color:var(--muted);">Prochain événement WiQxare dans 02:18:36</span>
+        </div>
+      </div>
+
+      <div class="arena-grid">
+        <!-- Wheel / chest -->
+        <div class="wheel-wrapper">
+          <div class="wheel-ring">
+
+            <!-- Slots autour de la roue -->
+            <div class="wheel-item p1">
+              <span class="emoji">🧪</span>
+              <strong>Potion d’Oubli</strong>
+              <span>Stone rare — 1 000 V</span>
+            </div>
+            <div class="wheel-item p2">
+              <span class="emoji">🪄</span>
+              <strong>Bâton Maudit</strong>
+              <span>Épique — 2 500 V</span>
+            </div>
+            <div class="wheel-item p3">
+              <span class="emoji">🍄</span>
+              <strong>Myco Gem</strong>
+              <span>750 V</span>
+            </div>
+            <div class="wheel-item p4">
+              <span class="emoji">🧹</span>
+              <strong>Balai Spectral</strong>
+              <span>1 500 V</span>
+            </div>
+            <div class="wheel-item p5">
+              <span class="emoji">💀</span>
+              <strong>Crâne Corrompu</strong>
+              <span>Légendaire 3 500 V</span>
+            </div>
+            <div class="wheel-item p6">
+              <span class="emoji">🟣</span>
+              <strong>Orbe des Nuits</strong>
+              <span>2 000 V</span>
+            </div>
+
+            <!-- Coeur du chest -->
+            <div class="chest-core">
+              <div class="chest-label">Coffre en jeu</div>
+              <div class="chest-name">Witch Chest</div>
+              <div class="chest-emoji">🎁</div>
+              <div class="chest-balance">Contient des Stones magiques exprimées en V.</div>
+              <div class="price-row">
+                <span style="font-size:11px;color:var(--muted);">Prix du coffre :</span>
+                <strong>12 500 points</strong>
+              </div>
+              <button class="btn-primary">
+                Ouvrir 1 Witch Chest
+                <span>➜</span>
+              </button>
+            </div>
+
+          </div>
+        </div>
+
+        <!-- Items du coffre -->
+        <div class="items-strip">
+          <div class="items-strip-header">
+            <span>Stones possibles dans ce coffre</span>
+            <span style="font-size:10px;color:var(--muted);">Tirage automatique utilisé pour les tournois Valor Arena</span>
+          </div>
+          <div class="items-strip-row">
+            <div class="item-card">
+              <div class="item-title">
+                <span>🧪</span><span>Potion d’Oubli</span>
+              </div>
+              <div class="item-meta">Drop rare, idéale pour les duels de haut rang.</div>
+              <div class="item-value">
+                <span class="tag-v">1 000 V</span>
+                <span class="tag-points">Valeur approx : 1 000 pts</span>
+              </div>
+            </div>
+            <div class="item-card">
+              <div class="item-title">
+                <span>💀</span><span>Crâne Corrompu</span>
+              </div>
+              <div class="item-meta">Stone légendaire : parfaite pour les tournois WiQxare.</div>
+              <div class="item-value">
+                <span class="tag-v">3 500 V</span>
+                <span class="tag-points">≈ 3 500 pts</span>
+              </div>
+            </div>
+            <div class="item-card">
+              <div class="item-title">
+                <span>🧹</span><span>Balai Spectral</span>
+              </div>
+              <div class="item-meta">Permet de miser plus fort dans les tournois par équipe.</div>
+              <div class="item-value">
+                <span class="tag-v">1 500 V</span>
+                <span class="tag-points">≈ 1 500 pts</span>
+              </div>
+            </div>
+            <div class="item-card">
+              <div class="item-title">
+                <span>🍄</span><span>Myco Gem</span>
+              </div>
+              <div class="item-meta">Stone intermédiaire, parfaite pour les joueurs mid-rang.</div>
+              <div class="item-value">
+                <span class="tag-v">750 V</span>
+                <span class="tag-points">≈ 750 pts</span>
+              </div>
+            </div>
+            <div class="item-card">
+              <div class="item-title">
+                <span>🟣</span><span>Orbe des Nuits</span>
+              </div>
+              <div class="item-meta">Peut être fusionnée avec d’autres Stones nocturnes.</div>
+              <div class="item-value">
+                <span class="tag-v">2 000 V</span>
+                <span class="tag-points">≈ 2 000 pts</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <!-- Live feed -->
+        <div class="live-feed">
+          <div class="live-feed-header">
+            <span>Live feed ValorStones</span>
+            <span style="font-size:10px;color:var(--muted);">Derniers coffres ouverts</span>
+          </div>
+          <div class="live-list">
+            <div class="live-pill">
+              <div class="live-pill-user">Madi ✦ Rang Argent</div>
+              <div class="live-pill-text">vient de gagner un Crâne Corrompu (3 500 V) dans un Witch Chest.</div>
+            </div>
+            <div class="live-pill">
+              <div class="live-pill-user">Angel • Rang Bronze</div>
+              <div class="live-pill-text">a fusionné 2 Orbes des Nuits pour une Stone de 4 000 V.</div>
+            </div>
+            <div class="live-pill">
+              <div class="live-pill-user">Maxx • Rang Or</div>
+              <div class="live-pill-text">a misé un Balai Spectral dans un tournoi WiQxare vs bots.</div>
+            </div>
+            <div class="live-pill">
+              <div class="live-pill-user">Katya • Rang Platine</div>
+              <div class="live-pill-text">a revendu une Stone de 5 000 V via la négo IA.</div>
+            </div>
+          </div>
+        </div>
+
+      </div>
+    </section>
+  </main>
+
+  <!-- Chat à droite -->
+  <aside class="chat">
+    <div class="chat-header">
+      <div class="chat-title-block">
+        <div class="chat-title">Royal Chat — Valor Arena</div>
+        <div class="chat-sub">Discute avec les joueurs de ton lobby & organise des duels.</div>
+      </div>
+      <div class="vip-badge">
+        👑 VIP
+        <span>Abonnement Stones & bonus</span>
+      </div>
+    </div>
+
+    <div class="chat-list">
+      <div class="chat-item">
+        <div class="chat-avatar">M</div>
+        <div class="chat-body">
+          <div class="chat-meta">
+            <strong>Madina S.</strong>
+            <span>il y a 30 s</span>
+          </div>
+          <div class="chat-text">J’espère que la chance est avec moi sur ce Witch Chest 😈</div>
+        </div>
+      </div>
+
+      <div class="chat-item">
+        <div class="chat-avatar">A</div>
+        <div class="chat-body">
+          <div class="chat-meta">
+            <strong>Angélica F.</strong>
+            <span>il y a 2 min</span>
+          </div>
+          <div class="chat-text">Qui veut créer un tournoi privé Stone ≥ 1 250 V ?</div>
+        </div>
+      </div>
+
+      <div class="chat-item">
+        <div class="chat-avatar">X</div>
+        <div class="chat-body">
+          <div class="chat-meta">
+            <strong>Max A.</strong>
+            <span>il y a 5 min</span>
+          </div>
+          <div class="chat-text">Je teste la négo IA pour revendre ma Stone de 5 000 V 😅</div>
+        </div>
+      </div>
+
+      <div class="chat-item">
+        <div class="chat-avatar">K</div>
+        <div class="chat-body">
+          <div class="chat-meta">
+            <strong>Katya V.</strong>
+            <span>il y a 9 min</span>
+          </div>
+          <div class="chat-text">Perso je garde mes Stones pour le prochain event WiQxare.</div>
+        </div>
+      </div>
+    </div>
+
+    <div class="chat-input">
+      <input type="text" placeholder="Écrire un message au lobby…">
+      <button>Envoyer</button>
+    </div>
+  </aside>
+
+</div>
+
+</body>
+</html>
